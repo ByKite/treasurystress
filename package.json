@@ -9,7 +9,7 @@
     "dev:web": "vite",
     "build": "tsc --noEmit && vite build",
     "start": "node --env-file-if-exists=.env server.mjs",
-    "check": "node --check server.mjs lib/coingecko.mjs lib/stress.mjs lib/embedSvg.mjs && tsc --noEmit && vite build",
+    "check": "node --check server.mjs lib/coingecko.mjs lib/solana.mjs lib/stress.mjs lib/embedSvg.mjs && tsc --noEmit && vite build",
     "test": "node --env-file-if-exists=.env --test test/stress.test.mjs"
   },
   "dependencies": {

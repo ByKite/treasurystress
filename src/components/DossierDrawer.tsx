@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ExternalLink, FileText, X } from 'lucide-react';
 import {
@@ -10,13 +10,14 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import type { CoinMeta, EntityDossierResponse, TreasuryCompany } from '../types';
+import type { CoinMeta, EntityDossierResponse, SolanaOnchainMetrics, TreasuryCompany } from '../types';
 
 interface DossierDrawerProps {
   company: TreasuryCompany | null;
   coin: CoinMeta;
   shockPct: number;
   stressedPriceUsd: number;
+  solanaOnchain: SolanaOnchainMetrics | null;
   onClose: () => void;
 }
 
@@ -41,6 +42,7 @@ export function DossierDrawer({
   coin,
   shockPct,
   stressedPriceUsd,
+  solanaOnchain,
   onClose,
 }: DossierDrawerProps) {
   const [dossier, setDossier] = useState<EntityDossierResponse | null>(null);
@@ -75,6 +77,14 @@ export function DossierDrawer({
       });
     return () => ctrl.abort();
   }, [company?.entityId, coin.id]);
+
+  // Sort strictly by numeric timestamp so time intervals scale proportionally on the X axis
+  const sortedChart = useMemo(() => {
+    if (!dossier?.holdingChart?.length) return [];
+    return [...dossier.holdingChart]
+      .filter((pt) => Number.isFinite(pt.ts) && pt.ts > 0)
+      .sort((a, b) => a.ts - b.ts);
+  }, [dossier]);
 
   return (
     <Dialog.Root open={Boolean(company)} onOpenChange={(o) => !o && onClose()}>
@@ -115,7 +125,9 @@ export function DossierDrawer({
                       {company.holdings.toLocaleString('en-US', { maximumFractionDigits: 0 })} {coin.symbol}
                     </div>
                     <div className="mt-0.5 font-mono-num text-[12px] text-[#78716c]">
-                      {company.supplyPct.toFixed(3)}% of total supply
+                      {company.onchainCirculatingPct !== null
+                        ? `${company.onchainCirculatingPct.toFixed(3)}% of live SOL circ.`
+                        : `${company.supplyPct.toFixed(3)}% CoinGecko share`}
                     </div>
                   </div>
                   <div>
@@ -168,7 +180,30 @@ export function DossierDrawer({
                   </div>
                 )}
 
-                {/* 365-Day Accumulation Chart */}
+                {coin.id === 'solana' &&
+                  solanaOnchain?.grossStakingAprPct &&
+                  company.estAnnualStakingYieldSol !== null &&
+                  company.holdings > 0 && (
+                    <div className="rounded-md border border-[#e5dfd6] bg-[#fbf8f3] px-4 py-3 text-[12px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-[#1c1917]">
+                          Solana On-Chain Staking Yield Cushion (Epoch {solanaOnchain.epoch})
+                        </span>
+                        <span className="font-mono-num text-[11px] text-[#57534e]">
+                          {solanaOnchain.grossStakingAprPct}% gross APR
+                        </span>
+                      </div>
+                      <div className="mt-1 font-mono-num text-[13px] font-semibold text-[#1c1917]">
+                        +{company.estAnnualStakingYieldSol.toLocaleString('en-US')} SOL / yr (
+                        {fmtUsd(company.estAnnualStakingYieldUsd)} at scenario price)
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-[#78716c]">
+                        Computed from live Solana Mainnet RPC validator inflation ({solanaOnchain.validatorInflationPct}%) and {solanaOnchain.stakedRatioPct}% active network stake (pre-commission, excl. MEV).
+                      </div>
+                    </div>
+                  )}
+
+                {/* 365-Day Accumulation Chart (True Time Scale) */}
                 <section>
                   <div className="mb-2 flex items-center justify-between">
                     <h3 className="m-0 text-[12px] font-semibold tracking-[0.03em] text-[#57534e] uppercase">
@@ -191,17 +226,21 @@ export function DossierDrawer({
                     <div className="rounded-md border border-[#e5dfd6] bg-[#fbf8f3] px-4 py-4 text-[12px] text-[#57534e]">
                       {err}
                     </div>
-                  ) : dossier && dossier.holdingChart.length > 0 ? (
+                  ) : sortedChart.length > 0 ? (
                     <div className="h-[190px] w-full rounded-md border border-[#e5dfd6] bg-[#fbf8f3] p-3">
                       <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart data={dossier.holdingChart}>
+                        <AreaChart data={sortedChart}>
                           <CartesianGrid strokeDasharray="2 2" stroke="#e5dfd6" vertical={false} />
                           <XAxis
-                            dataKey="date"
+                            dataKey="ts"
+                            type="number"
+                            scale="time"
+                            domain={['dataMin', 'dataMax']}
                             tick={{ fontSize: 10, fill: '#78716c' }}
                             tickLine={false}
                             axisLine={{ stroke: '#e5dfd6' }}
-                            minTickGap={28}
+                            minTickGap={34}
+                            tickFormatter={(ts) => new Date(Number(ts)).toISOString().slice(0, 10)}
                           />
                           <YAxis
                             tick={{ fontSize: 10, fill: '#78716c' }}
@@ -219,6 +258,7 @@ export function DossierDrawer({
                               borderRadius: '6px',
                               fontSize: '12px',
                             }}
+                            labelFormatter={(ts) => new Date(Number(ts)).toISOString().slice(0, 10)}
                             formatter={(val: number) => [
                               `${val.toLocaleString('en-US', { maximumFractionDigits: 0 })} ${coin.symbol}`,
                               'Holdings',
@@ -231,6 +271,7 @@ export function DossierDrawer({
                             strokeWidth={2}
                             fill="#990f3d"
                             fillOpacity={0.09}
+                            isAnimationActive={false}
                           />
                         </AreaChart>
                       </ResponsiveContainer>

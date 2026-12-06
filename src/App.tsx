@@ -21,6 +21,7 @@ const ASSETS: { id: CoinId; label: string; symbol: string }[] = [
 ];
 
 const SHOCK_PRESETS = [-50, -25, 0, 50, 100];
+const PAGE_SIZE = 40;
 
 function fmtCompactUsd(val: number | null) {
   if (val === null || !Number.isFinite(val)) return '—';
@@ -42,7 +43,6 @@ function fmtUnit(val: number | null) {
 }
 
 export function App() {
-  // Support dedicated chromeless /embed/:coin route for Substack / Notion / article iframes
   const embedMatch = useMemo(() => {
     const m = window.location.pathname.match(/^\/embed\/(solana|bitcoin|ethereum)\/?$/i);
     if (!m) return null;
@@ -63,6 +63,7 @@ function ResearchDesk() {
   const [coinId, setCoinId] = useState<CoinId>('solana');
   const [shockPct, setShockPct] = useState<number>(0);
   const [filterMode, setFilterMode] = useState<'all' | 'disclosed' | 'underwater'>('all');
+  const [visibleLimit, setVisibleLimit] = useState<number>(PAGE_SIZE);
   const [report, setReport] = useState<TreasuryReportResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -82,6 +83,7 @@ function ResearchDesk() {
 
     setLoading(true);
     setErrorMsg(null);
+    setSelectedCompany(null);
     try {
       const res = await fetch(`/api/treasuries/${targetCoin}?shock=${targetShock}`, {
         signal: ctrl.signal,
@@ -108,6 +110,14 @@ function ResearchDesk() {
     };
   }, [coinId, shockPct, loadReport]);
 
+  useEffect(() => {
+    setVisibleLimit(PAGE_SIZE);
+  }, [coinId, filterMode]);
+
+  const isReportSynced = Boolean(report && report.coin.id === coinId && report.shockPct === shockPct && !loading);
+  const activeShock = report ? report.shockPct : shockPct;
+  const activeCoin = report?.coin || { id: 'solana' as CoinId, symbol: 'SOL', name: 'Solana' };
+
   const visibleCompanies = useMemo(() => {
     const rows = report?.companies || [];
     if (filterMode === 'disclosed') {
@@ -119,9 +129,14 @@ function ResearchDesk() {
     return rows;
   }, [report, filterMode]);
 
+  const displayedCompanies = visibleCompanies.slice(0, visibleLimit);
+
   function handleExportCsv() {
-    window.location.href = `/api/treasuries/${coinId}/export.csv?shock=${shockPct}`;
-    toast.success(`Downloading ${coinId.toUpperCase()} treasury dataset (${shockPct >= 0 ? `+${shockPct}` : shockPct}%)`);
+    if (!report || !isReportSynced) return;
+    window.location.href = `/api/treasuries/${report.coin.id}/export.csv?shock=${report.shockPct}`;
+    toast.success(
+      `Downloading ${report.coin.symbol} treasury dataset (${report.shockPct >= 0 ? `+${report.shockPct}` : report.shockPct}%)`,
+    );
   }
 
   return (
@@ -165,8 +180,8 @@ function ResearchDesk() {
             <button
               type="button"
               onClick={handleExportCsv}
-              disabled={!report}
-              className="pressable hidden items-center gap-1.5 rounded-md border border-[#d4cbc0] bg-[#ffffff] px-3 py-1.5 text-[12px] font-medium text-[#1c1917] hover:bg-[#f5efe6] sm:inline-flex"
+              disabled={!isReportSynced}
+              className="pressable hidden items-center gap-1.5 rounded-md border border-[#d4cbc0] bg-[#ffffff] px-3 py-1.5 text-[12px] font-medium text-[#1c1917] hover:bg-[#f5efe6] disabled:opacity-50 sm:inline-flex"
             >
               <Download className="h-3.5 w-3.5 text-[#57534e]" />
               <span>CSV</span>
@@ -175,7 +190,7 @@ function ResearchDesk() {
             <button
               type="button"
               onClick={() => setEmbedOpen(true)}
-              disabled={!report}
+              disabled={!isReportSynced}
               className="pressable inline-flex items-center gap-1.5 rounded-md bg-[#990f3d] px-3 py-1.5 text-[12px] font-medium text-[#ffffff] hover:bg-[#7c0c31] disabled:opacity-50"
             >
               <Code2 className="h-3.5 w-3.5" />
@@ -200,12 +215,12 @@ function ResearchDesk() {
         <section className="mb-3.5 flex flex-col justify-between gap-3 lg:flex-row lg:items-end">
           <div className="min-w-0 max-w-[66ch]">
             <h1 className="font-editorial m-0 text-[24px] font-semibold leading-[1.18] tracking-[-0.02em] text-[#1c1917]">
-              Public {report?.coin.name || 'Solana'} Treasury Stress Monitor
+              Public {activeCoin.name} Treasury Stress Monitor
             </h1>
             <p className="mt-1 mb-0 text-[13px] text-[#57534e]">
               {report
                 ? report.thesisSentence
-                : 'Loading live corporate treasury holdings, disclosed entry costs, and SEC filing history from CoinGecko…'}
+                : 'Loading live corporate treasury holdings, Solana on-chain supply, and filing history…'}
             </p>
           </div>
 
@@ -251,8 +266,15 @@ function ResearchDesk() {
         </section>
 
         {errorMsg && (
-          <div className="mb-4 rounded-md border border-[#d4cbc0] bg-[#ffffff] px-4 py-3 text-[13px] text-[#1c1917]">
-            {errorMsg}
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-md border border-[#d4cbc0] bg-[#ffffff] px-4 py-3 text-[13px] text-[#1c1917]">
+            <span>{errorMsg}</span>
+            <button
+              type="button"
+              onClick={() => loadReport(coinId, shockPct)}
+              className="pressable shrink-0 rounded border border-[#d4cbc0] bg-[#fbf8f3] px-2.5 py-1 text-[12px] font-medium text-[#1c1917] hover:bg-[#f5efe6]"
+            >
+              Retry
+            </button>
           </div>
         )}
 
@@ -265,14 +287,18 @@ function ResearchDesk() {
             <div className="grid grid-cols-1 gap-4 border-b border-[#e5dfd6] bg-[#faf6f0] px-5 py-3.5 sm:grid-cols-3 sm:divide-x sm:divide-[#e5dfd6]">
               <div>
                 <div className="text-[11px] font-semibold tracking-[0.03em] text-[#78716c] uppercase">
-                  Corporate {report.coin.symbol} Supply ({report.summary.marketCapDominancePct.toFixed(2)}%)
+                  {report.solanaOnchain?.corporateCirculatingSharePct
+                    ? `Corporate SOL (${report.solanaOnchain.corporateCirculatingSharePct.toFixed(2)}% Live Circ.)`
+                    : `Corporate ${report.coin.symbol} (${report.summary.marketCapDominancePct.toFixed(2)}% CG Share)`}
                 </div>
                 <div className="mt-0.5 font-mono-num text-[21px] font-semibold tracking-[-0.02em] text-[#1c1917]">
                   {report.summary.totalHoldings.toLocaleString('en-US', { maximumFractionDigits: 0 })}{' '}
                   <span className="text-[14px] font-medium text-[#57534e]">{report.coin.symbol}</span>
                 </div>
                 <div className="mt-0.5 font-mono-num text-[12px] text-[#78716c]">
-                  {report.summary.activeCompanyCount} active firms · {fmtCompactUsd(report.summary.totalStressedValueUsd)} simulated
+                  {report.solanaOnchain?.grossStakingAprPct
+                    ? `${report.summary.activeCompanyCount} active · Epoch ${report.solanaOnchain.epoch} (${report.solanaOnchain.grossStakingAprPct}% APR)`
+                    : `${report.summary.activeCompanyCount} active firms · ${fmtCompactUsd(report.summary.totalStressedValueUsd)} simulated`}
                 </div>
               </div>
 
@@ -287,7 +313,7 @@ function ResearchDesk() {
                   </span>
                 </div>
                 <div className="mt-0.5 text-[12px] text-[#78716c]">
-                  {report.summary.disclosedCompanyCount} cost-disclosed · {report.summary.undisclosedCompanyCount} undisclosed
+                  {report.summary.disclosedCompanyCount} cost-disclosed ({report.summary.disclosedHoldingsSharePct}% vol) · {report.summary.undisclosedCompanyCount} undisclosed
                 </div>
               </div>
 
@@ -351,7 +377,9 @@ function ResearchDesk() {
               ))}
             </div>
             <span className="text-[#78716c]">
-              Click any company row for 365-day accumulation curve &amp; SEC / press release links
+              {!isReportSynced && report
+                ? 'Updating scenario…'
+                : 'Click any company row for 365-day curve & primary filing links'}
             </span>
           </div>
 
@@ -360,41 +388,46 @@ function ResearchDesk() {
               <thead>
                 <tr>
                   <th scope="col" className="text-left">Company</th>
-                  <th scope="col" className="text-right">Holdings ({report?.coin.symbol || 'SOL'})</th>
+                  <th scope="col" className="text-right">Holdings ({activeCoin.symbol})</th>
                   <th scope="col" className="text-right">Avg Entry</th>
                   <th scope="col" className="text-right">
-                    {shockPct === 0 ? 'Live Value' : `Value (${shockPct > 0 ? '+' : ''}${shockPct}%)`}
+                    {activeShock === 0 ? 'Live Value' : `Value (${activeShock > 0 ? '+' : ''}${activeShock}%)`}
                   </th>
                   <th scope="col" className="text-right">Unrealized P&amp;L</th>
                   <th scope="col" className="text-right">Breakeven</th>
                   <th scope="col" className="w-8" aria-label="Dossier" />
                 </tr>
               </thead>
-              <tbody>
+              <tbody className={!isReportSynced && report ? 'opacity-60 transition-opacity' : ''}>
                 {loading && !report ? (
                   <tr>
                     <td colSpan={7} className="py-16 text-center text-[#78716c]">
-                      Fetching live public treasury filings from CoinGecko Analyst API…
+                      Fetching live public treasury filings from CoinGecko &amp; Solana RPC…
                     </td>
                   </tr>
-                ) : visibleCompanies.length === 0 ? (
+                ) : displayedCompanies.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="py-12 text-center text-[#78716c]">
-                      No companies match this filter under the current {shockPct >= 0 ? `+${shockPct}%` : `${shockPct}%`} price shock.
+                      No companies match this filter under the current {activeShock >= 0 ? `+${activeShock}%` : `${activeShock}%`} price shock.
                     </td>
                   </tr>
                 ) : (
-                  visibleCompanies.slice(0, 40).map((c) => (
+                  displayedCompanies.map((c) => (
                     <tr
                       key={`${c.rank}-${c.name}`}
                       data-selected={selectedCompany?.name === c.name ? 'true' : 'false'}
-                      onClick={() => setSelectedCompany(c)}
+                      onClick={() => {
+                        if (isReportSynced) setSelectedCompany(c);
+                      }}
                       className="research-row cursor-pointer"
                     >
                       <th scope="row" className="text-left font-normal">
                         <div className="text-[14px] font-medium text-[#1c1917]">{c.name}</div>
                         <div className="mt-0.5 font-mono-num text-[11px] text-[#78716c]">
-                          {c.symbol || '—'} · {c.country} · {c.supplyPct.toFixed(3)}% supply
+                          {c.symbol || '—'} · {c.country} ·{' '}
+                          {c.onchainCirculatingPct !== null
+                            ? `${c.onchainCirculatingPct.toFixed(3)}% SOL circ`
+                            : `${c.supplyPct.toFixed(3)}% CG share`}
                         </div>
                       </th>
                       <td className="whitespace-nowrap text-right font-mono-num text-[13px] font-medium text-[#1c1917]">
@@ -440,13 +473,28 @@ function ResearchDesk() {
               </tbody>
             </table>
           </div>
+
+          {visibleCompanies.length > visibleLimit && (
+            <div className="flex items-center justify-between border-t border-[#e5dfd6] bg-[#faf6f0] px-4 py-2.5 text-[12px] text-[#57534e]">
+              <span>
+                Showing {displayedCompanies.length} of {visibleCompanies.length} companies
+              </span>
+              <button
+                type="button"
+                onClick={() => setVisibleLimit((prev) => prev + PAGE_SIZE)}
+                className="pressable rounded border border-[#d4cbc0] bg-[#ffffff] px-3 py-1 font-medium text-[#1c1917] hover:bg-[#f5efe6]"
+              >
+                Load {Math.min(PAGE_SIZE, visibleCompanies.length - visibleLimit)} more
+              </button>
+            </div>
+          )}
         </section>
       </main>
 
       <footer className="border-t border-[#e5dfd6] bg-[#fbf8f3]">
         <div className="mx-auto flex max-w-[1180px] flex-wrap items-center justify-between gap-3 px-5 py-4 text-[12px] text-[#78716c]">
           <div>
-            TreasuryStress · Public crypto treasury stress-testing &amp; embeddable research charts.
+            TreasuryStress · Public crypto treasury stress-testing &amp; live Solana on-chain supply benchmarks.
           </div>
           <div className="flex items-center gap-4">
             <a
@@ -466,9 +514,10 @@ function ResearchDesk() {
 
       <DossierDrawer
         company={selectedCompany}
-        coin={report?.coin || { id: 'solana', symbol: 'SOL', name: 'Solana' }}
-        shockPct={shockPct}
+        coin={activeCoin}
+        shockPct={activeShock}
         stressedPriceUsd={report?.stressedPriceUsd || 0}
+        solanaOnchain={report?.solanaOnchain || null}
         onClose={() => setSelectedCompany(null)}
       />
 
@@ -479,6 +528,9 @@ function ResearchDesk() {
         onOpenChange={setProofOpen}
         proofs={report?.meta.proofs || []}
         generatedAt={report?.meta.generatedAt || null}
+        dataFetchedAt={report?.meta.dataFetchedAt || null}
+        anyStale={Boolean(report?.meta.anyStale)}
+        solanaOnchain={report?.solanaOnchain || null}
       />
     </div>
   );

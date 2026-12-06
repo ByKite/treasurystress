@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import type { CoinId, TreasuryReportResponse } from '../types';
 
@@ -21,15 +21,35 @@ function fmtUnit(val: number | null) {
 export function EmbedWidget({ coinId, initialShock }: { coinId: CoinId; initialShock: number }) {
   const [shock, setShock] = useState(initialShock);
   const [report, setReport] = useState<TreasuryReportResponse | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      setErrorMsg(null);
+      try {
+        const res = await fetch(`/api/treasuries/${coinId}?shock=${shock}`, { signal });
+        const data = await res.json();
+        if (!res.ok || !data?.coin) {
+          throw new Error(data?.error || `Upstream HTTP ${res.status}`);
+        }
+        setReport(data);
+      } catch (err) {
+        if (signal?.aborted) return;
+        setErrorMsg(err instanceof Error ? err.message : 'Unable to load live treasury stress data');
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [coinId, shock],
+  );
 
   useEffect(() => {
     const ctrl = new AbortController();
-    fetch(`/api/treasuries/${coinId}?shock=${shock}`, { signal: ctrl.signal })
-      .then((r) => r.json())
-      .then((d) => setReport(d))
-      .catch(() => {});
+    load(ctrl.signal);
     return () => ctrl.abort();
-  }, [coinId, shock]);
+  }, [load]);
 
   const topDisclosed = (report?.companies || [])
     .filter((c) => c.disclosureStatus === 'ACTIVE_DISCLOSED')
@@ -42,7 +62,7 @@ export function EmbedWidget({ coinId, initialShock }: { coinId: CoinId; initialS
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5dfd6] bg-[#fbf8f3] px-4 py-3">
           <div>
             <h1 className="font-editorial m-0 text-[18px] font-semibold text-[#1c1917]">
-              {report ? `${report.coin.name} Public Treasury Stress Test` : 'Loading live treasury data…'}
+              {report ? `${report.coin.name} Public Treasury Stress Test` : 'Public Treasury Stress Test'}
             </h1>
             {report && (
               <p className="mt-0.5 mb-0 text-[12px] text-[#57534e]">{report.thesisSentence}</p>
@@ -66,48 +86,72 @@ export function EmbedWidget({ coinId, initialShock }: { coinId: CoinId; initialS
           </div>
         </div>
 
-        <table className="research-table">
-          <thead>
-            <tr>
-              <th scope="col" className="text-left">Company</th>
-              <th scope="col" className="text-right">Holdings</th>
-              <th scope="col" className="text-right">Avg Entry</th>
-              <th scope="col" className="text-right">Stressed Value</th>
-              <th scope="col" className="text-right">Unrealized P&amp;L</th>
-            </tr>
-          </thead>
-          <tbody>
-            {topDisclosed.map((c) => (
-              <tr key={`${c.rank}-${c.name}`}>
-                <th scope="row" className="text-left font-normal">
-                  <div className="text-[13px] font-medium text-[#1c1917]">{c.name}</div>
-                  <div className="font-mono-num text-[11px] text-[#78716c]">{c.symbol}</div>
-                </th>
-                <td className="text-right font-mono-num text-[12px]">
-                  {c.holdings.toLocaleString('en-US', { maximumFractionDigits: 0 })}
-                </td>
-                <td className="text-right font-mono-num text-[12px] text-[#57534e]">
-                  {fmtUnit(c.avgEntryUsd)}
-                </td>
-                <td className="text-right font-mono-num text-[12px] font-medium">
-                  {fmtUsd(c.stressedValueUsd)}
-                </td>
-                <td
-                  className={`text-right font-mono-num text-[12px] font-medium ${
-                    c.isUnderwater ? 'text-[#990f3d]' : 'text-[#1e6b52]'
-                  }`}
-                >
-                  {(c.stressedPnlUsd || 0) >= 0 ? '+' : ''}
-                  {fmtUsd(c.stressedPnlUsd)} ({(c.stressedPnlPct || 0) >= 0 ? '+' : ''}
-                  {c.stressedPnlPct?.toFixed(1)}%)
-                </td>
+        {errorMsg ? (
+          <div className="flex items-center justify-between gap-3 px-4 py-8 text-[13px] text-[#57534e]">
+            <span>{errorMsg}</span>
+            <button
+              type="button"
+              onClick={() => load()}
+              className="pressable rounded border border-[#d4cbc0] bg-[#fbf8f3] px-3 py-1 text-[12px] font-medium text-[#1c1917]"
+            >
+              Retry
+            </button>
+          </div>
+        ) : loading && !report ? (
+          <div className="px-4 py-10 text-center text-[12px] text-[#78716c]">
+            Loading live treasury stress data…
+          </div>
+        ) : (
+          <table className="research-table">
+            <thead>
+              <tr>
+                <th scope="col" className="text-left">Company</th>
+                <th scope="col" className="text-right">Holdings</th>
+                <th scope="col" className="text-right">Avg Entry</th>
+                <th scope="col" className="text-right">Stressed Value</th>
+                <th scope="col" className="text-right">Unrealized P&amp;L</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {topDisclosed.map((c) => (
+                <tr key={`${c.rank}-${c.name}`}>
+                  <th scope="row" className="text-left font-normal">
+                    <div className="text-[13px] font-medium text-[#1c1917]">{c.name}</div>
+                    <div className="font-mono-num text-[11px] text-[#78716c]">{c.symbol}</div>
+                  </th>
+                  <td className="text-right font-mono-num text-[12px]">
+                    {c.holdings.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                  </td>
+                  <td className="text-right font-mono-num text-[12px] text-[#57534e]">
+                    {fmtUnit(c.avgEntryUsd)}
+                  </td>
+                  <td className="text-right font-mono-num text-[12px] font-medium">
+                    {fmtUsd(c.stressedValueUsd)}
+                  </td>
+                  <td
+                    className={`text-right font-mono-num text-[12px] font-medium ${
+                      c.isUnderwater ? 'text-[#990f3d]' : 'text-[#1e6b52]'
+                    }`}
+                  >
+                    {(c.stressedPnlUsd || 0) >= 0 ? '+' : ''}
+                    {fmtUsd(c.stressedPnlUsd)} ({(c.stressedPnlPct || 0) >= 0 ? '+' : ''}
+                    {c.stressedPnlPct?.toFixed(1)}%)
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
 
         <div className="flex items-center justify-between border-t border-[#e5dfd6] bg-[#fbf8f3] px-4 py-2.5 text-[11px] text-[#78716c]">
-          <span>Data by CoinGecko API</span>
+          <a
+            href="https://www.coingecko.com/en/api"
+            target="_blank"
+            rel="noreferrer"
+            className="font-medium text-[#1c1917] hover:underline"
+          >
+            Data by CoinGecko API
+          </a>
           <a
             href="/"
             target="_blank"

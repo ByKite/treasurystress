@@ -6,6 +6,22 @@ export interface CoinMeta {
   name: string;
 }
 
+export interface SolanaOnchainMetrics {
+  slot: number;
+  epoch: number;
+  totalSol: number;
+  circulatingSol: number;
+  stakedSol: number;
+  stakedRatioPct: number | null;
+  activeValidatorCount: number;
+  validatorInflationPct: number;
+  grossStakingAprPct: number | null;
+  corporateCirculatingSharePct: number | null;
+  corporateTotalSharePct: number | null;
+  corporateGrossStakingYieldSol: number | null;
+  corporateGrossStakingYieldUsd: number | null;
+}
+
 export interface TreasuryCompany {
   rank: number;
   name: string;
@@ -15,6 +31,9 @@ export interface TreasuryCompany {
   figi: string | null;
   holdings: number;
   supplyPct: number;
+  onchainCirculatingPct: number | null;
+  estAnnualStakingYieldSol: number | null;
+  estAnnualStakingYieldUsd: number | null;
   disclosureStatus: 'ACTIVE_DISCLOSED' | 'ACTIVE_UNDISCLOSED' | 'EXITED';
   entryValueUsd: number | null;
   avgEntryUsd: number | null;
@@ -46,11 +65,13 @@ export interface TreasuryReportResponse {
   stressedPriceUsd: number;
   change24hPct: number | null;
   thesisSentence: string;
+  solanaOnchain: SolanaOnchainMetrics | null;
   summary: {
     totalHoldings: number;
     totalSpotValueUsd: number;
     totalStressedValueUsd: number;
     marketCapDominancePct: number;
+    disclosedHoldingsSharePct: number;
     totalCompanies: number;
     activeCompanyCount: number;
     disclosedCompanyCount: number;
@@ -78,6 +99,8 @@ export interface TreasuryReportResponse {
   attributionUrl: string;
   meta: {
     generatedAt: string;
+    dataFetchedAt: string;
+    anyStale: boolean;
     proofs: ApiProof[];
   };
 }
