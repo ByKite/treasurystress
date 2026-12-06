@@ -1,0 +1,111 @@
+export type CoinId = 'solana' | 'bitcoin' | 'ethereum';
+
+export interface CoinMeta {
+  id: CoinId;
+  symbol: string;
+  name: string;
+}
+
+export interface TreasuryCompany {
+  rank: number;
+  name: string;
+  symbol: string;
+  country: string;
+  entityId: string | null;
+  figi: string | null;
+  holdings: number;
+  supplyPct: number;
+  disclosureStatus: 'ACTIVE_DISCLOSED' | 'ACTIVE_UNDISCLOSED' | 'EXITED';
+  entryValueUsd: number | null;
+  avgEntryUsd: number | null;
+  reportedCurrentValueUsd: number;
+  spotValueUsd: number;
+  stressedValueUsd: number;
+  spotPnlUsd: number | null;
+  spotPnlPct: number | null;
+  stressedPnlUsd: number | null;
+  stressedPnlPct: number | null;
+  isUnderwater: boolean | null;
+  pctToBreakeven: number | null;
+}
+
+export interface ApiProof {
+  provider: string;
+  endpoint: string;
+  status: number;
+  latencyMs: number;
+  cached: boolean;
+  staleFallback?: boolean;
+  fetchedAt: string;
+}
+
+export interface TreasuryReportResponse {
+  coin: CoinMeta;
+  shockPct: number;
+  spotPriceUsd: number;
+  stressedPriceUsd: number;
+  change24hPct: number | null;
+  thesisSentence: string;
+  summary: {
+    totalHoldings: number;
+    totalSpotValueUsd: number;
+    totalStressedValueUsd: number;
+    marketCapDominancePct: number;
+    totalCompanies: number;
+    activeCompanyCount: number;
+    disclosedCompanyCount: number;
+    undisclosedCompanyCount: number;
+    exitedCompanyCount: number;
+    disclosedHoldings: number;
+    disclosedEntryTotalUsd: number;
+    disclosedSpotValueUsd: number;
+    disclosedStressedValueUsd: number;
+    disclosedWeightedAvgCostUsd: number | null;
+    disclosedNetPnlUsd: number;
+    disclosedNetPnlPct: number | null;
+    underwaterCount: number;
+    aboveWaterCount: number;
+    underwaterHoldings: number;
+    underwaterDeficitUsd: number;
+  };
+  companies: TreasuryCompany[];
+  embed: {
+    svgUrl: string;
+    iframeUrl: string;
+    csvUrl: string;
+  };
+  attribution: string;
+  attributionUrl: string;
+  meta: {
+    generatedAt: string;
+    proofs: ApiProof[];
+  };
+}
+
+export interface EntityFilingTx {
+  dateMs: number;
+  dateIso: string | null;
+  coinId: string;
+  type: string;
+  holdingNetChange: number;
+  transactionValueUsd: number | null;
+  holdingBalance: number;
+  averageEntryValueUsd: number | null;
+  sourceUrl: string | null;
+}
+
+export interface HoldingChartPoint {
+  ts: number;
+  date: string;
+  holdings: number;
+  valueUsd: number | null;
+}
+
+export interface EntityDossierResponse {
+  entityId: string;
+  coinId: CoinId;
+  transactions: EntityFilingTx[];
+  holdingChart: HoldingChartPoint[];
+  proofs: ApiProof[];
+  attribution: string;
+}

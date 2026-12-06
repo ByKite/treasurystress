@@ -1,0 +1,38 @@
+{
+  "name": "treasurystress-analytics",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:server": "node --env-file-if-exists=.env server.mjs",
+    "dev:web": "vite",
+    "build": "tsc --noEmit && vite build",
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "check": "node --check server.mjs lib/coingecko.mjs lib/stress.mjs lib/embedSvg.mjs && tsc --noEmit && vite build",
+    "test": "node --env-file-if-exists=.env --test test/stress.test.mjs"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.19.12",
+    "hono": "^4.12.14",
+    "lucide-react": "^0.511.0",
+    "@radix-ui/react-dialog": "^1.1.14",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "recharts": "^2.15.3",
+    "sonner": "^2.0.5"
+  },
+  "devDependencies": {
+    "@fontsource/inter": "^5.2.6",
+    "@fontsource/jetbrains-mono": "^5.2.6",
+    "@fontsource/newsreader": "^5.2.6",
+    "@tailwindcss/vite": "^4.1.11",
+    "@types/node": "^22.15.30",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "@vitejs/plugin-react": "^4.6.0",
+    "tailwindcss": "^4.1.11",
+    "typescript": "^5.8.3",
+    "vite": "^6.4.6"
+  }
+}
