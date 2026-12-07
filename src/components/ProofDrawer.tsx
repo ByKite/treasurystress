@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
-import type { ApiProof, SolanaOnchainMetrics } from '../types';
+import type { ApiProof, RpcStatus, SolanaOnchainMetrics } from '../types';
 
 interface ProofDrawerProps {
   open: boolean;
@@ -9,6 +9,7 @@ interface ProofDrawerProps {
   generatedAt: string | null;
   dataFetchedAt: string | null;
   anyStale: boolean;
+  rpcStatus?: RpcStatus;
   solanaOnchain: SolanaOnchainMetrics | null;
 }
 
@@ -19,6 +20,7 @@ export function ProofDrawer({
   generatedAt,
   dataFetchedAt,
   anyStale,
+  rpcStatus,
   solanaOnchain,
 }: ProofDrawerProps) {
   return (
@@ -49,7 +51,7 @@ export function ProofDrawer({
           <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
             <div className="space-y-1 rounded-md border border-[#e5dfd6] bg-[#fbf8f3] px-4 py-3 text-[12px] text-[#57534e]">
               <div className="flex items-center justify-between gap-2">
-                <span>Upstream data fetched:</span>
+                <span>Upstream API fetched:</span>
                 <span className="font-mono-num text-[#1c1917]">{dataFetchedAt || '—'}</span>
               </div>
               <div className="flex items-center justify-between gap-2">
@@ -58,9 +60,29 @@ export function ProofDrawer({
               </div>
               {anyStale && (
                 <div className="pt-1 font-medium text-[#990f3d]">
-                  Stale fallback active on one or more upstreams; timestamps below reflect actual fetch time.
+                  STALE snapshot fallback active on one or more upstreams; timestamps below show actual fetch times.
                 </div>
               )}
+              {rpcStatus === 'warming' && (
+                <div className="pt-1 text-[#57534e]">
+                  Solana Mainnet RPC is warming in the background; CoinGecko treasury data is shown immediately.
+                </div>
+              )}
+              {rpcStatus === 'degraded' && (
+                <div className="pt-1 font-medium text-[#990f3d]">
+                  Solana Mainnet RPC is temporarily unavailable; CoinGecko share metrics are shown as fallback.
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-md border border-[#e5dfd6] bg-[#ffffff] px-4 py-3 text-[12px] text-[#57534e]">
+              <div className="font-medium text-[#1c1917]">Live Fetch Time vs. Company Disclosure Date</div>
+              <p className="mt-1 mb-0 leading-relaxed">
+                <strong>Spot prices</strong> and <strong>Solana Mainnet supply/staking metrics</strong> are fetched live.{' '}
+                <strong>Corporate holdings and cost basis</strong> come from CoinGecko&apos;s public treasury snapshot,
+                where each company&apos;s latest SEC or IR disclosure date varies—the upstream fetch timestamp reflects
+                when CoinGecko was queried, not when a company issued its newest press release.
+              </p>
             </div>
 
             {solanaOnchain && (
@@ -89,19 +111,31 @@ export function ProofDrawer({
                   </div>
                   <div className="shrink-0 text-right font-mono-num text-[11px] text-[#57534e]">
                     <div>HTTP {p.status}</div>
-                    <div className={p.staleFallback ? 'font-medium text-[#990f3d]' : 'text-[#78716c]'}>
-                      {p.staleFallback ? 'stale fallback' : p.cached ? 'cached' : `${p.latencyMs}ms`}
+                    <div className={p.staleFallback || p.degraded ? 'font-medium text-[#990f3d]' : 'text-[#78716c]'}>
+                      {p.staleFallback
+                        ? 'stale fallback'
+                        : p.rpcStatus === 'warming'
+                          ? 'warming'
+                          : p.degraded
+                            ? 'degraded'
+                            : p.revalidating
+                              ? 'swr refresh'
+                              : p.cached
+                                ? 'cached'
+                                : `${p.latencyMs}ms`}
                     </div>
                   </div>
                 </div>
               ))}
             </div>
 
-            <p className="text-[12px] text-[#78716c]">
-              Methodology: Companies with <span className="font-mono-num">total_entry_value_usd = 0</span> are marked{' '}
-              <em>Undisclosed</em> and excluded from weighted average entry cost and underwater counts. Companies with{' '}
-              <span className="font-mono-num">total_holdings = 0</span> are listed separately as <em>Exited</em>.
-              Company-level 365-day charts and filing timelines query CoinGecko entity endpoints on demand when opening a dossier row.
+            <p className="text-[12px] leading-relaxed text-[#78716c]">
+              Methodology &amp; Continuity: Companies with <span className="font-mono-num">total_entry_value_usd = 0</span>{' '}
+              are marked <em>Undisclosed</em> and excluded from weighted average entry cost and underwater counts.
+              Companies with <span className="font-mono-num">total_holdings = 0</span> are listed separately as <em>Exited</em>.
+              Hypothetical Solana staking yield buffers assume 100% of tracked SOL holdings are staked (protocol gross APR,
+              pre-commission, excluding MEV). Cached and disk-persisted snapshots use Stale-While-Revalidate and remain
+              available for up to 7 days stamped <span className="font-mono-num">STALE</span> if upstream quotas or RPCs fail.
             </p>
           </div>
         </Dialog.Content>

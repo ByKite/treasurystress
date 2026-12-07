@@ -1,4 +1,5 @@
 export type CoinId = 'solana' | 'bitcoin' | 'ethereum';
+export type RpcStatus = 'ok' | 'stale' | 'warming' | 'degraded' | 'not_applicable';
 
 export interface CoinMeta {
   id: CoinId;
@@ -54,7 +55,11 @@ export interface ApiProof {
   status: number;
   latencyMs: number;
   cached: boolean;
+  revalidating?: boolean;
   staleFallback?: boolean;
+  staleReason?: string;
+  degraded?: boolean;
+  rpcStatus?: string;
   fetchedAt: string;
 }
 
@@ -94,6 +99,7 @@ export interface TreasuryReportResponse {
     svgUrl: string;
     iframeUrl: string;
     csvUrl: string;
+    shareUrl?: string;
   };
   attribution: string;
   attributionUrl: string;
@@ -101,6 +107,9 @@ export interface TreasuryReportResponse {
     generatedAt: string;
     dataFetchedAt: string;
     anyStale: boolean;
+    rpcStatus?: RpcStatus;
+    disclosureNote?: string;
+    stakingAssumption?: string | null;
     proofs: ApiProof[];
   };
 }

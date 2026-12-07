@@ -22,10 +22,35 @@ import { buildTreasuryCsv, buildTreasuryStressReport, clampShockPct } from './li
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(__dirname, 'dist');
 const startedAt = Date.now();
+const WARMUP_INTERVAL_MS = 90_000;
+const SOLANA_REPORT_WAIT_MS = 1_800;
+const warmup = {
+  status: 'idle',
+  startedAt: null,
+  completedAt: null,
+  refreshIntervalMs: WARMUP_INTERVAL_MS,
+};
+
+async function warmupCaches({ forceRefresh = false } = {}) {
+  const options = { forceRefresh };
+  const priority = await Promise.allSettled([
+    fetchPublicTreasury('solana', options),
+    fetchSpotPrices({ forceRefresh: true }),
+    fetchEntityDirectory(options),
+    fetchSolanaNetworkSnapshot(options),
+  ]);
+  const secondary = await Promise.allSettled([
+    fetchPublicTreasury('bitcoin', options),
+    fetchPublicTreasury('ethereum', options),
+  ]);
+  return [...priority, ...secondary].every(
+    (result) => result.status === 'fulfilled' && !result.value.proof.staleFallback && !result.value.proof.degraded,
+  );
+}
 
 function normalizeCoin(raw) {
   const low = String(raw || 'solana').toLowerCase();
-  return SUPPORTED_COINS[low] ? low : null;
+  return Object.hasOwn(SUPPORTED_COINS, low) ? low : null;
 }
 
 async function computeReport(coinId, shockPct, { forceRefresh = false } = {}) {
@@ -33,7 +58,9 @@ async function computeReport(coinId, shockPct, { forceRefresh = false } = {}) {
     fetchPublicTreasury(coinId, { forceRefresh }),
     fetchSpotPrices({ forceRefresh }),
     fetchEntityDirectory({ forceRefresh: false }),
-    coinId === 'solana' ? fetchSolanaNetworkSnapshot({ forceRefresh }) : Promise.resolve(null),
+    coinId === 'solana'
+      ? fetchSolanaNetworkSnapshot({ forceRefresh, maxWaitMs: forceRefresh ? null : SOLANA_REPORT_WAIT_MS })
+      : Promise.resolve(null),
   ]);
 
   const spot = spotRes.prices[coinId] || { usd: null, change24hPct: null };
@@ -54,12 +81,13 @@ async function computeReport(coinId, shockPct, { forceRefresh = false } = {}) {
   const proofs = [treasuryRes.proof, spotRes.proof, dirRes.proof];
   if (solRpcRes?.proof) proofs.push(solRpcRes.proof);
 
-  // Use actual upstream fetch time of primary market/treasury data (not response generation time)
-  const freshProofTimes = [treasuryRes.proof?.fetchedAt, spotRes.proof?.fetchedAt]
+  const staleProofs = proofs.filter((proof) => proof.staleFallback);
+  const proofTimes = [treasuryRes.proof, spotRes.proof, ...staleProofs]
+    .map((proof) => proof.fetchedAt)
     .filter(Boolean)
     .sort();
-  const dataFetchedAt = freshProofTimes[0] || new Date().toISOString();
-  const anyStale = proofs.some((p) => Boolean(p?.staleFallback));
+  const dataFetchedAt = proofTimes[0] || new Date().toISOString();
+  const anyStale = staleProofs.length > 0;
 
   return {
     ...report,
@@ -67,11 +95,17 @@ async function computeReport(coinId, shockPct, { forceRefresh = false } = {}) {
       svgUrl: `${baseUrl}/api/embed/${coinId}/card.svg${shockQuery}`,
       iframeUrl: `${baseUrl}/embed/${coinId}${shockQuery}`,
       csvUrl: `${baseUrl}/api/treasuries/${coinId}/export.csv${shockQuery}`,
+      shareUrl: `${baseUrl}/?coin=${coinId}&shock=${report.shockPct}`,
     },
     meta: {
       generatedAt: new Date().toISOString(),
       dataFetchedAt,
       anyStale,
+      rpcStatus: solRpcRes?.rpcStatus ?? 'not_applicable',
+      disclosureNote: 'Holdings come from the CoinGecko treasury snapshot; company filing dates vary.',
+      stakingAssumption: coinId === 'solana'
+        ? 'Hypothetical annual gross yield assumes 100% of holdings are staked, before validator commission and excluding MEV.'
+        : null,
       proofs,
     },
   };
@@ -93,14 +127,17 @@ export function createApp() {
   });
 
   app.get('/api/health', (c) => {
+    const coingecko = getCoinGeckoHealth();
     return c.json({
       ok: true,
       service: 'treasurystress-analytics',
-      version: '1.1.0',
+      version: '1.2.0',
       uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
       supportedAssets: Object.keys(SUPPORTED_COINS),
       solanaRpcEnabled: true,
-      coingecko: getCoinGeckoHealth(),
+      warmup,
+      snapshotPolicy: coingecko.snapshotPolicy,
+      coingecko,
       attribution: ATTRIBUTION,
       attributionUrl: ATTRIBUTION_URL,
       timestamp: new Date().toISOString(),
@@ -114,7 +151,7 @@ export function createApp() {
         fetchPublicTreasury('bitcoin'),
         fetchPublicTreasury('ethereum'),
         fetchSpotPrices(),
-        fetchSolanaNetworkSnapshot(),
+        fetchSolanaNetworkSnapshot({ maxWaitMs: SOLANA_REPORT_WAIT_MS }),
       ]);
       return c.json({
         assets: [
@@ -237,7 +274,9 @@ export function createApp() {
         status: 200,
         headers: {
           'Content-Type': 'image/svg+xml; charset=utf-8',
-          'Cache-Control': 'public, max-age=120',
+          'Cache-Control': report.meta.anyStale
+            ? 'public, max-age=60'
+            : 'public, max-age=120, stale-while-revalidate=300',
           'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors *",
           'X-Content-Type-Options': 'nosniff',
         },
@@ -269,4 +308,17 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (info) => {
     console.log(`[treasurystress] listening on http://0.0.0.0:${info.port}`);
   });
+  warmup.status = 'warming';
+  warmup.startedAt = new Date().toISOString();
+  void warmupCaches({ forceRefresh: true }).then((ready) => {
+    warmup.status = ready ? 'ready' : 'degraded';
+    warmup.completedAt = new Date().toISOString();
+  });
+  const timer = setInterval(() => {
+    void warmupCaches().then((ready) => {
+      warmup.status = ready ? 'ready' : 'degraded';
+      warmup.completedAt = new Date().toISOString();
+    });
+  }, WARMUP_INTERVAL_MS);
+  timer.unref();
 }

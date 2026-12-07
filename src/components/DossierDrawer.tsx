@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { ExternalLink, FileText, X } from 'lucide-react';
+import { ExternalLink, FileText, Link2, X } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -18,6 +18,7 @@ interface DossierDrawerProps {
   shockPct: number;
   stressedPriceUsd: number;
   solanaOnchain: SolanaOnchainMetrics | null;
+  onCopyLink?: () => void;
   onClose: () => void;
 }
 
@@ -43,6 +44,7 @@ export function DossierDrawer({
   shockPct,
   stressedPriceUsd,
   solanaOnchain,
+  onCopyLink,
   onClose,
 }: DossierDrawerProps) {
   const [dossier, setDossier] = useState<EntityDossierResponse | null>(null);
@@ -103,54 +105,72 @@ export function DossierDrawer({
                     {company.figi ? ` · FIGI ${company.figi}` : ''}
                   </Dialog.Description>
                 </div>
-                <Dialog.Close asChild>
-                  <button
-                    type="button"
-                    aria-label="Close company dossier"
-                    className="pressable rounded-md border border-[#e5dfd6] p-1.5 text-[#57534e] hover:bg-[#f5efe6] hover:text-[#1c1917]"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </Dialog.Close>
+                <div className="flex items-center gap-1.5">
+                  {onCopyLink && (
+                    <button
+                      type="button"
+                      onClick={onCopyLink}
+                      aria-label="Copy deep link to company dossier"
+                      title="Copy deep link to this company & scenario"
+                      className="pressable rounded-md border border-[#e5dfd6] p-1.5 text-[#57534e] hover:bg-[#f5efe6] hover:text-[#1c1917]"
+                    >
+                      <Link2 className="h-4 w-4" />
+                    </button>
+                  )}
+                  <Dialog.Close asChild>
+                    <button
+                      type="button"
+                      aria-label="Close company dossier"
+                      className="pressable rounded-md border border-[#e5dfd6] p-1.5 text-[#57534e] hover:bg-[#f5efe6] hover:text-[#1c1917]"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </Dialog.Close>
+                </div>
               </div>
 
               <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
                 {/* Position & Stress Summary */}
-                <div className="grid grid-cols-2 gap-4 border-b border-[#e5dfd6] pb-5">
-                  <div>
-                    <div className="text-[11px] font-medium tracking-[0.03em] text-[#78716c] uppercase">
-                      Treasury Holdings
+                <div className="border-b border-[#e5dfd6] pb-5">
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <div className="text-[11px] font-medium tracking-[0.03em] text-[#78716c] uppercase">
+                        Treasury Holdings
+                      </div>
+                      <div className="mt-1 font-mono-num text-[19px] font-semibold text-[#1c1917]">
+                        {company.holdings.toLocaleString('en-US', { maximumFractionDigits: 0 })} {coin.symbol}
+                      </div>
+                      <div className="mt-0.5 font-mono-num text-[12px] text-[#78716c]">
+                        {company.onchainCirculatingPct !== null
+                          ? `${company.onchainCirculatingPct.toFixed(3)}% of live SOL circ.`
+                          : `${company.supplyPct.toFixed(3)}% CoinGecko share`}
+                      </div>
                     </div>
-                    <div className="mt-1 font-mono-num text-[19px] font-semibold text-[#1c1917]">
-                      {company.holdings.toLocaleString('en-US', { maximumFractionDigits: 0 })} {coin.symbol}
-                    </div>
-                    <div className="mt-0.5 font-mono-num text-[12px] text-[#78716c]">
-                      {company.onchainCirculatingPct !== null
-                        ? `${company.onchainCirculatingPct.toFixed(3)}% of live SOL circ.`
-                        : `${company.supplyPct.toFixed(3)}% CoinGecko share`}
+                    <div>
+                      <div className="text-[11px] font-medium tracking-[0.03em] text-[#78716c] uppercase">
+                        {shockPct === 0 ? 'Live Value' : `Value at ${shockPct > 0 ? '+' : ''}${shockPct}% (${fmtUnit(stressedPriceUsd)})`}
+                      </div>
+                      <div className="mt-1 font-mono-num text-[19px] font-semibold text-[#1c1917]">
+                        {fmtUsd(company.stressedValueUsd)}
+                      </div>
+                      <div className="mt-0.5 font-mono-num text-[12px]">
+                        {company.disclosureStatus === 'ACTIVE_DISCLOSED' ? (
+                          <span className={company.isUnderwater ? 'text-[#990f3d]' : 'text-[#1e6b52]'}>
+                            {(company.stressedPnlUsd || 0) >= 0 ? '+' : ''}
+                            {fmtUsd(company.stressedPnlUsd)} ({(company.stressedPnlPct || 0) >= 0 ? '+' : ''}
+                            {company.stressedPnlPct?.toFixed(1)}%)
+                          </span>
+                        ) : company.disclosureStatus === 'EXITED' ? (
+                          <span className="text-[#78716c]">Exited / 0 current holdings</span>
+                        ) : (
+                          <span className="text-[#78716c]">Cost basis undisclosed in filing</span>
+                        )}
+                      </div>
                     </div>
                   </div>
-                  <div>
-                    <div className="text-[11px] font-medium tracking-[0.03em] text-[#78716c] uppercase">
-                      {shockPct === 0 ? 'Live Value' : `Value at ${shockPct > 0 ? '+' : ''}${shockPct}% (${fmtUnit(stressedPriceUsd)})`}
-                    </div>
-                    <div className="mt-1 font-mono-num text-[19px] font-semibold text-[#1c1917]">
-                      {fmtUsd(company.stressedValueUsd)}
-                    </div>
-                    <div className="mt-0.5 font-mono-num text-[12px]">
-                      {company.disclosureStatus === 'ACTIVE_DISCLOSED' ? (
-                        <span className={company.isUnderwater ? 'text-[#990f3d]' : 'text-[#1e6b52]'}>
-                          {(company.stressedPnlUsd || 0) >= 0 ? '+' : ''}
-                          {fmtUsd(company.stressedPnlUsd)} ({(company.stressedPnlPct || 0) >= 0 ? '+' : ''}
-                          {company.stressedPnlPct?.toFixed(1)}%)
-                        </span>
-                      ) : company.disclosureStatus === 'EXITED' ? (
-                        <span className="text-[#78716c]">Exited / 0 current holdings</span>
-                      ) : (
-                        <span className="text-[#78716c]">Cost basis undisclosed in filing</span>
-                      )}
-                    </div>
-                  </div>
+                  <p className="mt-3 mb-0 text-[11px] text-[#78716c]">
+                    Holdings and cost basis come from the CoinGecko corporate treasury snapshot; underlying SEC/IR disclosure dates vary by company (check primary source links below).
+                  </p>
                 </div>
 
                 {company.disclosureStatus === 'ACTIVE_DISCLOSED' && (
@@ -187,7 +207,7 @@ export function DossierDrawer({
                     <div className="rounded-md border border-[#e5dfd6] bg-[#fbf8f3] px-4 py-3 text-[12px]">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-medium text-[#1c1917]">
-                          Solana On-Chain Staking Yield Cushion (Epoch {solanaOnchain.epoch})
+                          Hypothetical Solana Staking Yield Cushion (Epoch {solanaOnchain.epoch})
                         </span>
                         <span className="font-mono-num text-[11px] text-[#57534e]">
                           {solanaOnchain.grossStakingAprPct}% gross APR
@@ -197,8 +217,8 @@ export function DossierDrawer({
                         +{company.estAnnualStakingYieldSol.toLocaleString('en-US')} SOL / yr (
                         {fmtUsd(company.estAnnualStakingYieldUsd)} at scenario price)
                       </div>
-                      <div className="mt-0.5 text-[11px] text-[#78716c]">
-                        Computed from live Solana Mainnet RPC validator inflation ({solanaOnchain.validatorInflationPct}%) and {solanaOnchain.stakedRatioPct}% active network stake (pre-commission, excl. MEV).
+                      <div className="mt-1 text-[11px] leading-relaxed text-[#78716c]">
+                        Assumes <strong>100% of tracked SOL holdings are staked</strong> at live Solana Mainnet RPC validator inflation ({solanaOnchain.validatorInflationPct}%) and {solanaOnchain.stakedRatioPct}% active network stake (protocol gross APR, pre-commission, excluding MEV). Illustrative benchmark only — does not reflect actual company staking ratios or committed revenue.
                       </div>
                     </div>
                   )}

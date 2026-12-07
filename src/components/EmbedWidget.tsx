@@ -143,22 +143,25 @@ export function EmbedWidget({ coinId, initialShock }: { coinId: CoinId; initialS
           </table>
         )}
 
-        <div className="flex items-center justify-between border-t border-[#e5dfd6] bg-[#fbf8f3] px-4 py-2.5 text-[11px] text-[#78716c]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e5dfd6] bg-[#fbf8f3] px-4 py-2.5 text-[11px] text-[#78716c]">
+          <div className="flex items-center gap-2">
+            <a
+              href="https://www.coingecko.com/en/api"
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-[#1c1917] hover:underline"
+            >
+              Data by CoinGecko API
+            </a>
+            <span>· Snapshot filing dates vary</span>
+          </div>
           <a
-            href="https://www.coingecko.com/en/api"
-            target="_blank"
-            rel="noreferrer"
-            className="font-medium text-[#1c1917] hover:underline"
-          >
-            Data by CoinGecko API
-          </a>
-          <a
-            href="/"
+            href={`/?coin=${coinId}&shock=${shock}`}
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-1 font-medium text-[#1c1917] hover:underline"
           >
-            <span>Explore full dataset on TreasuryStress</span>
+            <span>Explore scenario on TreasuryStress</span>
             <ExternalLink className="h-3 w-3" />
           </a>
         </div>

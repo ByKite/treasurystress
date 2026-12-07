@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { Code2, Copy, ExternalLink, X } from 'lucide-react';
+import { Code2, Copy, ExternalLink, Link2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { TreasuryReportResponse } from '../types';
 
@@ -7,14 +7,23 @@ interface EmbedDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   report: TreasuryReportResponse | null;
+  shareUrl?: string;
 }
 
-export function EmbedDrawer({ open, onOpenChange, report }: EmbedDrawerProps) {
+export function EmbedDrawer({ open, onOpenChange, report, shareUrl }: EmbedDrawerProps) {
   if (!report) return null;
 
-  const markdownSnippet = `![${report.coin.name} Public Treasury Stress Test](${report.embed.svgUrl})\n\n*Live chart by [TreasuryStress](${report.embed.iframeUrl.replace(/\/embed\/.*/, '')}) · Data by [CoinGecko API](https://www.coingecko.com/en/api)*`;
+  const baseOrigin = report.embed.iframeUrl.replace(/\/embed\/.*/, '');
+  const canonicalShareUrl =
+    report.embed.shareUrl ||
+    shareUrl ||
+    `${baseOrigin}/?coin=${report.coin.id}&shock=${report.shockPct}`;
+
+  const markdownSnippet = `![${report.coin.name} Public Treasury Stress Test](${report.embed.svgUrl})\n\n*Live chart by [TreasuryStress](${canonicalShareUrl}) · Data by [CoinGecko API](https://www.coingecko.com/en/api)${report.coin.id === 'solana' ? ' + Solana Mainnet RPC' : ''}*`;
+  const htmlImgSnippet = `<a href="${canonicalShareUrl}" target="_blank" rel="noopener noreferrer"><img src="${report.embed.svgUrl}" alt="${report.coin.name} Public Treasury Stress Test" width="800" height="430" loading="lazy" /></a>`;
   const iframeSnippet = `<iframe src="${report.embed.iframeUrl}" width="100%" height="440" style="border:1px solid #e5dfd6;border-radius:8px;" loading="lazy" title="${report.coin.name} Public Treasury Stress Test"></iframe>`;
-  const citationText = `TreasuryStress (${report.meta.generatedAt.slice(0, 10)}). "${report.coin.name} Public Company Treasury Stress Analysis (${report.shockPct === 0 ? 'Live Spot' : `${report.shockPct > 0 ? '+' : ''}${report.shockPct}% Shock`})." Data by CoinGecko API. ${report.embed.iframeUrl.replace(/\/embed\/.*/, '')}`;
+  const citationDate = (report.meta.dataFetchedAt || report.meta.generatedAt).slice(0, 10);
+  const citationText = `TreasuryStress (fetched ${citationDate}). "${report.coin.name} Public Company Treasury Stress Analysis (${report.shockPct === 0 ? 'Live Spot' : `${report.shockPct > 0 ? '+' : ''}${report.shockPct}% Shock`})." Live spot pricing & CoinGecko corporate treasury snapshot (individual SEC/IR filing dates vary). ${canonicalShareUrl}`;
 
   async function copyText(label: string, text: string) {
     try {
@@ -33,10 +42,10 @@ export function EmbedDrawer({ open, onOpenChange, report }: EmbedDrawerProps) {
           <div className="flex items-start justify-between gap-4 border-b border-[#e5dfd6] px-6 py-5">
             <div>
               <Dialog.Title className="font-editorial m-0 text-[20px] font-semibold text-[#1c1917]">
-                Embed &amp; Cite Live Chart
+                Embed &amp; Share Live Chart
               </Dialog.Title>
               <Dialog.Description className="mt-1 text-[12px] text-[#78716c]">
-                Drop this live {report.coin.symbol} stress card directly into Substack, Notion, GitHub, or HTML articles.
+                Verified formats for GitHub Markdown / Gist, HTML &lt;img&gt;, and interactive &lt;iframe&gt;, plus a direct link to this scenario.
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
@@ -74,12 +83,33 @@ export function EmbedDrawer({ open, onOpenChange, report }: EmbedDrawerProps) {
               </div>
             </div>
 
-            {/* Markdown / Substack / GitHub Image Snippet */}
+            {/* Shareable Scenario Deep Link */}
+            <div>
+              <div className="mb-1.5 flex items-center justify-between text-[12px]">
+                <span className="inline-flex items-center gap-1.5 font-medium text-[#1c1917]">
+                  <Link2 className="h-3.5 w-3.5 text-[#78716c]" />
+                  Shareable Scenario Deep Link
+                </span>
+                <button
+                  type="button"
+                  onClick={() => copyText('scenario link', canonicalShareUrl)}
+                  className="pressable inline-flex items-center gap-1 rounded border border-[#e5dfd6] bg-[#ffffff] px-2 py-0.5 text-[11px] font-medium text-[#1c1917] hover:bg-[#f5efe6]"
+                >
+                  <Copy className="h-3 w-3" />
+                  <span>Copy</span>
+                </button>
+              </div>
+              <pre className="m-0 overflow-x-auto rounded-md border border-[#e5dfd6] bg-[#fbf8f3] p-3 font-mono-num text-[11px] text-[#1c1917]">
+                {canonicalShareUrl}
+              </pre>
+            </div>
+
+            {/* Markdown (GitHub / Gist / README) */}
             <div>
               <div className="mb-1.5 flex items-center justify-between text-[12px]">
                 <span className="inline-flex items-center gap-1.5 font-medium text-[#1c1917]">
                   <Code2 className="h-3.5 w-3.5 text-[#78716c]" />
-                  Markdown / Notion / README (Live SVG)
+                  GitHub Markdown / Gist (Live SVG)
                 </span>
                 <button
                   type="button"
@@ -92,6 +122,24 @@ export function EmbedDrawer({ open, onOpenChange, report }: EmbedDrawerProps) {
               </div>
               <pre className="m-0 overflow-x-auto rounded-md border border-[#e5dfd6] bg-[#fbf8f3] p-3 font-mono-num text-[11px] text-[#1c1917]">
                 {markdownSnippet}
+              </pre>
+            </div>
+
+            {/* HTML <img> Tag */}
+            <div>
+              <div className="mb-1.5 flex items-center justify-between text-[12px]">
+                <span className="font-medium text-[#1c1917]">HTML &lt;img&gt; Tag (Live SVG)</span>
+                <button
+                  type="button"
+                  onClick={() => copyText('HTML img tag', htmlImgSnippet)}
+                  className="pressable inline-flex items-center gap-1 rounded border border-[#e5dfd6] bg-[#ffffff] px-2 py-0.5 text-[11px] font-medium text-[#1c1917] hover:bg-[#f5efe6]"
+                >
+                  <Copy className="h-3 w-3" />
+                  <span>Copy</span>
+                </button>
+              </div>
+              <pre className="m-0 overflow-x-auto rounded-md border border-[#e5dfd6] bg-[#fbf8f3] p-3 font-mono-num text-[11px] text-[#1c1917]">
+                {htmlImgSnippet}
               </pre>
             </div>
 

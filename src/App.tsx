@@ -5,6 +5,7 @@ import {
   Database,
   Download,
   ExternalLink,
+  Link2,
   RotateCcw,
 } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
@@ -59,9 +60,52 @@ export function App() {
   return <ResearchDesk />;
 }
 
+function clampShock(raw: string | number | null | undefined) {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(-90, Math.min(300, Math.round(n)));
+}
+
+function normalizeCoinParam(raw: string | null): CoinId {
+  const low = String(raw || '').trim().toLowerCase();
+  if (low === 'bitcoin' || low === 'ethereum' || low === 'solana') return low;
+  return 'solana';
+}
+
+function slugifyCompany(name: string) {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+function getCompanyKey(c: TreasuryCompany) {
+  return (c.entityId || slugifyCompany(c.name)).toLowerCase();
+}
+
+function buildScenarioQuery(coin: CoinId, shock: number, companyKey?: string | null) {
+  const params = new URLSearchParams();
+  params.set('coin', coin);
+  params.set('shock', String(shock));
+  if (companyKey) params.set('company', companyKey);
+  return `?${params.toString()}`;
+}
+
 function ResearchDesk() {
-  const [coinId, setCoinId] = useState<CoinId>('solana');
-  const [shockPct, setShockPct] = useState<number>(0);
+  const initialParams = useMemo(() => {
+    const qs = new URLSearchParams(window.location.search);
+    const coin = normalizeCoinParam(qs.get('coin'));
+    const shock = clampShock(qs.get('shock') ?? 0);
+    const rawCompany = (qs.get('company') || '').trim().toLowerCase();
+    return {
+      coin,
+      shock,
+      company: rawCompany || null,
+    };
+  }, []);
+
+  const [coinId, setCoinId] = useState<CoinId>(initialParams.coin);
+  const [shockPct, setShockPct] = useState<number>(initialParams.shock);
   const [filterMode, setFilterMode] = useState<'all' | 'disclosed' | 'underwater'>('all');
   const [visibleLimit, setVisibleLimit] = useState<number>(PAGE_SIZE);
   const [report, setReport] = useState<TreasuryReportResponse | null>(null);
@@ -74,16 +118,22 @@ function ResearchDesk() {
 
   const reqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const pendingCompanyRef = useRef<string | null>(initialParams.company);
+  const warmingRetriedRef = useRef<boolean>(false);
 
-  const loadReport = useCallback(async (targetCoin: CoinId, targetShock: number) => {
+  const loadReport = useCallback(async (targetCoin: CoinId, targetShock: number, { silent = false } = {}) => {
     const reqId = ++reqRef.current;
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
 
-    setLoading(true);
-    setErrorMsg(null);
-    setSelectedCompany(null);
+    if (!silent) {
+      setLoading(true);
+      setErrorMsg(null);
+      if (!pendingCompanyRef.current) {
+        setSelectedCompany(null);
+      }
+    }
     try {
       const res = await fetch(`/api/treasuries/${targetCoin}?shock=${targetShock}`, {
         signal: ctrl.signal,
@@ -92,23 +142,72 @@ function ResearchDesk() {
       if (!res.ok) throw new Error(json?.error || `HTTP ${res.status}`);
       if (reqId !== reqRef.current) return;
       setReport(json);
+      setErrorMsg(null);
     } catch (err) {
       if (ctrl.signal.aborted || reqId !== reqRef.current) return;
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to fetch public treasury data');
+      if (!silent) {
+        setErrorMsg(err instanceof Error ? err.message : 'Unable to fetch public treasury data');
+      }
     } finally {
-      if (reqId === reqRef.current) setLoading(false);
+      if (reqId === reqRef.current && !silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    warmingRetriedRef.current = false;
     const timer = window.setTimeout(() => {
       loadReport(coinId, shockPct);
-    }, 80);
+    }, 60);
     return () => {
       window.clearTimeout(timer);
       abortRef.current?.abort();
     };
   }, [coinId, shockPct, loadReport]);
+
+  // If Solana RPC was warming on first boot, silently refresh once after 2.5s to backfill Epoch & APR
+  useEffect(() => {
+    if (
+      report?.coin.id === 'solana' &&
+      report.meta.rpcStatus === 'warming' &&
+      !warmingRetriedRef.current &&
+      !loading
+    ) {
+      warmingRetriedRef.current = true;
+      const t = window.setTimeout(() => {
+        loadReport(coinId, shockPct, { silent: true });
+      }, 2500);
+      return () => window.clearTimeout(t);
+    }
+  }, [report, coinId, shockPct, loading, loadReport]);
+
+  // Resolve ?company=<entityId|slug> deep link once the target asset report loads
+  useEffect(() => {
+    const target = pendingCompanyRef.current;
+    if (!target || !report || report.coin.id !== coinId) return;
+    const match = report.companies.find((c) => {
+      const id = (c.entityId || '').toLowerCase();
+      const slug = slugifyCompany(c.name);
+      const sym = c.symbol.toLowerCase();
+      return id === target || slug === target || sym === target;
+    });
+    pendingCompanyRef.current = null;
+    if (match) {
+      setSelectedCompany(match);
+    }
+  }, [report, coinId]);
+
+  // Keep browser address bar synced for frictionless sharing without cluttering default Spot URL
+  useEffect(() => {
+    const companyKey = selectedCompany ? getCompanyKey(selectedCompany) : pendingCompanyRef.current;
+    const nextUrl =
+      coinId === 'solana' && shockPct === 0 && !companyKey
+        ? window.location.pathname
+        : `${window.location.pathname}${buildScenarioQuery(coinId, shockPct, companyKey)}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (nextUrl !== currentUrl) {
+      window.history.replaceState(null, '', nextUrl);
+    }
+  }, [coinId, shockPct, selectedCompany]);
 
   useEffect(() => {
     setVisibleLimit(PAGE_SIZE);
@@ -116,7 +215,15 @@ function ResearchDesk() {
 
   const isReportSynced = Boolean(report && report.coin.id === coinId && report.shockPct === shockPct && !loading);
   const activeShock = report ? report.shockPct : shockPct;
-  const activeCoin = report?.coin || { id: 'solana' as CoinId, symbol: 'SOL', name: 'Solana' };
+  const activeCoin = report?.coin || { id: coinId, symbol: coinId === 'bitcoin' ? 'BTC' : coinId === 'ethereum' ? 'ETH' : 'SOL', name: coinId === 'bitcoin' ? 'Bitcoin' : coinId === 'ethereum' ? 'Ethereum' : 'Solana' };
+
+  const shareUrl = useMemo(() => {
+    const origin = window.location.origin;
+    const targetCoin = report ? report.coin.id : coinId;
+    const targetShock = report ? report.shockPct : shockPct;
+    const companyKey = selectedCompany ? getCompanyKey(selectedCompany) : null;
+    return `${origin}/${buildScenarioQuery(targetCoin, targetShock, companyKey)}`;
+  }, [report, coinId, shockPct, selectedCompany]);
 
   const visibleCompanies = useMemo(() => {
     const rows = report?.companies || [];
@@ -137,6 +244,21 @@ function ResearchDesk() {
     toast.success(
       `Downloading ${report.coin.symbol} treasury dataset (${report.shockPct >= 0 ? `+${report.shockPct}` : report.shockPct}%)`,
     );
+  }
+
+  async function handleCopyShareLink(overrideCompany?: TreasuryCompany | null) {
+    const targetCoin = report ? report.coin.id : coinId;
+    const targetShock = report ? report.shockPct : shockPct;
+    const cKey = overrideCompany !== undefined
+      ? (overrideCompany ? getCompanyKey(overrideCompany) : null)
+      : (selectedCompany ? getCompanyKey(selectedCompany) : null);
+    const url = `${window.location.origin}/${buildScenarioQuery(targetCoin, targetShock, cKey)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success(cKey ? 'Copied company scenario link' : 'Copied shareable scenario link');
+    } catch {
+      toast.error('Clipboard permission unavailable');
+    }
   }
 
   return (
@@ -177,6 +299,17 @@ function ResearchDesk() {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleCopyShareLink()}
+              disabled={!isReportSynced}
+              title="Copy shareable scenario link"
+              className="pressable hidden items-center gap-1.5 rounded-md border border-[#d4cbc0] bg-[#ffffff] px-2.5 py-1.5 text-[12px] font-medium text-[#1c1917] hover:bg-[#f5efe6] disabled:opacity-50 sm:inline-flex"
+            >
+              <Link2 className="h-3.5 w-3.5 text-[#57534e]" />
+              <span>Copy Link</span>
+            </button>
+
             <button
               type="button"
               onClick={handleExportCsv}
@@ -225,13 +358,20 @@ function ResearchDesk() {
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-md border border-[#e5dfd6] bg-[#ffffff] px-3 py-2 text-[12px]">
-            <span className="font-medium text-[#57534e]">Price Shock</span>
+            <span className="font-medium text-[#57534e]">
+              Price Shock
+              {!SHOCK_PRESETS.includes(shockPct) && (
+                <span className="ml-1 font-mono-num text-[#1c1917]">
+                  ({shockPct > 0 ? `+${shockPct}%` : `${shockPct}%`})
+                </span>
+              )}
+            </span>
             <input
               type="range"
               min={-70}
               max={150}
               step={5}
-              value={shockPct}
+              value={Math.max(-70, Math.min(150, shockPct))}
               aria-label="Simulated price shock percentage"
               onChange={(e) => setShockPct(Number(e.target.value))}
               className="shock-slider w-[96px]"
@@ -297,8 +437,12 @@ function ResearchDesk() {
                 </div>
                 <div className="mt-0.5 font-mono-num text-[12px] text-[#78716c]">
                   {report.solanaOnchain?.grossStakingAprPct
-                    ? `${report.summary.activeCompanyCount} active · Epoch ${report.solanaOnchain.epoch} (${report.solanaOnchain.grossStakingAprPct}% APR)`
-                    : `${report.summary.activeCompanyCount} active firms · ${fmtCompactUsd(report.summary.totalStressedValueUsd)} simulated`}
+                    ? `${report.summary.activeCompanyCount} active · Epoch ${report.solanaOnchain.epoch} (${report.solanaOnchain.grossStakingAprPct}% gross APR)`
+                    : report.coin.id === 'solana' && report.meta.rpcStatus === 'warming'
+                      ? `${report.summary.activeCompanyCount} active · Solana RPC syncing (CG share)`
+                      : report.coin.id === 'solana' && report.meta.rpcStatus === 'degraded'
+                        ? `${report.summary.activeCompanyCount} active · Solana RPC degraded (CG share)`
+                        : `${report.summary.activeCompanyCount} active firms · ${fmtCompactUsd(report.summary.totalStressedValueUsd)} simulated`}
                 </div>
               </div>
 
@@ -377,9 +521,11 @@ function ResearchDesk() {
               ))}
             </div>
             <span className="text-[#78716c]">
-              {!isReportSynced && report
+              {loading && report
                 ? 'Updating scenario…'
-                : 'Click any company row for 365-day curve & primary filing links'}
+                : errorMsg && report && !isReportSynced
+                  ? `Showing last loaded snapshot (${report.coin.symbol} ${report.shockPct === 0 ? 'Spot' : `${report.shockPct > 0 ? '+' : ''}${report.shockPct}%`})`
+                  : 'CoinGecko snapshot (filing dates vary) · Click any row for filings & 365d curve'}
             </span>
           </div>
 
@@ -398,7 +544,7 @@ function ResearchDesk() {
                   <th scope="col" className="w-8" aria-label="Dossier" />
                 </tr>
               </thead>
-              <tbody className={!isReportSynced && report ? 'opacity-60 transition-opacity' : ''}>
+              <tbody className={loading && report ? 'opacity-60 transition-opacity' : ''}>
                 {loading && !report ? (
                   <tr>
                     <td colSpan={7} className="py-16 text-center text-[#78716c]">
@@ -518,10 +664,16 @@ function ResearchDesk() {
         shockPct={activeShock}
         stressedPriceUsd={report?.stressedPriceUsd || 0}
         solanaOnchain={report?.solanaOnchain || null}
+        onCopyLink={selectedCompany ? () => handleCopyShareLink(selectedCompany) : undefined}
         onClose={() => setSelectedCompany(null)}
       />
 
-      <EmbedDrawer open={embedOpen} onOpenChange={setEmbedOpen} report={report} />
+      <EmbedDrawer
+        open={embedOpen}
+        onOpenChange={setEmbedOpen}
+        report={report}
+        shareUrl={shareUrl}
+      />
 
       <ProofDrawer
         open={proofOpen}
@@ -530,6 +682,7 @@ function ResearchDesk() {
         generatedAt={report?.meta.generatedAt || null}
         dataFetchedAt={report?.meta.dataFetchedAt || null}
         anyStale={Boolean(report?.meta.anyStale)}
+        rpcStatus={report?.meta.rpcStatus}
         solanaOnchain={report?.solanaOnchain || null}
       />
     </div>

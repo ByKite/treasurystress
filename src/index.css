@@ -38,6 +38,18 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+::selection {
+  background-color: rgba(153, 15, 61, 0.14);
+  color: var(--ink-primary);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent-claret);
+  outline-offset: 2px;
+}
+
 .font-editorial {
   font-family: "Newsreader", Georgia, "Times New Roman", serif;
 }

@@ -1,5 +1,6 @@
 services:
   treasurystress:
+    image: treasurystress-analytics:1.2.0
     build: .
     container_name: treasurystress-analytics
     restart: unless-stopped
@@ -9,3 +10,9 @@ services:
       - .env
     environment:
       - PORT=8444
+      - SNAPSHOT_CACHE_PATH=/data/treasurystress-snapshots.json
+    volumes:
+      - treasurystress-cache:/data
+
+volumes:
+  treasurystress-cache:
